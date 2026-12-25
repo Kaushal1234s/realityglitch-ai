@@ -259,4 +259,4 @@ async def socket(ws:WebSocket,code:str):
     finally:
         if (ws,uid) in SOCKETS[code]:SOCKETS[code].remove((ws,uid))
         try:await ws.close()
-        except RuntimeError:pass
+        except (RuntimeError,WebSocketDisconnect):pass

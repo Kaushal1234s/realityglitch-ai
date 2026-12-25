@@ -209,14 +209,28 @@ async def groq_hint(public,shared,mode="hint"):
     if not key:raise HTTPException(503,"Live AI is not configured.")
     # No private clues, player messages, identities, credentials or hidden answer sent.
     instruction = ("You are a whimsical co-op puzzle guide. Give one short hint based only on supplied public evidence. Never invent mechanics or reveal a solution; advise sharing role clues if evidence is sparse." if mode=="hint" else "Write a short whimsical opening scene for this surreal cooperative puzzle. Use the supplied world title and theme. Do not describe new clues, rules, devices, causes, or solutions. Narration is cosmetic only.")
-    payload={"model":"openai/gpt-oss-20b","messages":[{"role":"system","content":instruction},{"role":"user","content":json.dumps({"world":public,"shared_clues":shared if mode=="hint" else []})}],"response_format":{"type":"json_schema","json_schema":{"name":"game_text","strict":True,"schema":{"type":"object","properties":{"hint":{"type":"string"}},"required":["hint"],"additionalProperties":False}}},"max_completion_tokens":250,"temperature":0.5}
+    instruction += " Use one short sentence, at most 240 characters."
+    payload={"model":"openai/gpt-oss-20b","reasoning_effort":"low","messages":[{"role":"system","content":instruction},{"role":"user","content":json.dumps({"world":public,"shared_clues":shared if mode=="hint" else []})}],"response_format":{"type":"json_schema","json_schema":{"name":"game_text","strict":True,"schema":{"type":"object","properties":{"hint":{"type":"string"}},"required":["hint"],"additionalProperties":False}}},"max_completion_tokens":512,"temperature":0.5}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             r=await client.post("https://api.groq.com/openai/v1/chat/completions",headers={"Authorization":"Bearer "+key},json=payload);r.raise_for_status()
         text=json.loads(r.json()["choices"][0]["message"]["content"])["hint"].strip()
         if not text or len(text)>350: raise ValueError("Malformed hint.")
         return text
-    except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError,AttributeError):raise HTTPException(503,"Live AI unavailable. Use the free case guide.") from None
+    except httpx.HTTPStatusError as exc:
+        # Log only the status and a safe provider error code, never headers or response bodies.
+        code = "unknown"
+        try:
+            candidate = exc.response.json().get("error", {}).get("code")
+            if isinstance(candidate, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", candidate):
+                code = candidate
+        except (ValueError, TypeError, AttributeError):
+            pass
+        print(f"Groq upstream status={exc.response.status_code} code={code}", flush=True)
+        raise HTTPException(503,"Live AI unavailable. Use the free case guide.") from None
+    except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError,AttributeError) as exc:
+        print(f"Groq request failed: {type(exc).__name__}", flush=True)
+        raise HTTPException(503,"Live AI unavailable. Use the free case guide.") from None
 @app.post("/api/rooms/{code}/hint")
 @app.post("/api/rooms/{code}/remix")
 async def hint(code:str,request:Request):

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: realityglitch
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: RG_SECURE_COOKIE
+        value: "1"
+      - key: RG_DAILY_AI_LIMIT
+        value: "20"
+      - key: GROQ_API_KEY
+        sync: false
